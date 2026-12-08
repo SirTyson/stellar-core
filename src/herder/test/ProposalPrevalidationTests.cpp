@@ -1179,17 +1179,18 @@ static void
 runLeaderTermNetwork(uint32_t termLedgers)
 {
     Hash networkID = sha256(getTestConfig().NETWORK_PASSPHRASE);
-    auto simulation = Topologies::core(4, 0.75, networkID, [](int i) {
-        auto cfg = getTestConfig(i, Config::TESTDB_BUCKET_DB_PERSISTENT);
-        cfg.LEDGER_PROTOCOL_VERSION = GATE_PROTOCOL;
-        cfg.TESTING_UPGRADE_LEDGER_PROTOCOL_VERSION = GATE_PROTOCOL;
-        cfg.ARTIFICIALLY_ACCELERATE_TIME_FOR_TESTING = true;
-        // This test is about the pre-validation, which the node first in
-        // line skips when it selects the next set ahead of time.
-        cfg.EXPERIMENTAL_EARLY_TX_SET_SELECTION = false;
-        cfg.LEADER_TERM_LEDGERS = termLedgers;
-        return cfg;
-    });
+    auto simulation =
+        Topologies::core(4, 0.75, networkID, [termLedgers](int i) {
+            auto cfg = getTestConfig(i, Config::TESTDB_BUCKET_DB_PERSISTENT);
+            cfg.LEDGER_PROTOCOL_VERSION = GATE_PROTOCOL;
+            cfg.TESTING_UPGRADE_LEDGER_PROTOCOL_VERSION = GATE_PROTOCOL;
+            cfg.ARTIFICIALLY_ACCELERATE_TIME_FOR_TESTING = true;
+            // This test is about the pre-validation, which the node first in
+            // line skips when it selects the next set ahead of time.
+            cfg.EXPERIMENTAL_EARLY_TX_SET_SELECTION = false;
+            cfg.LEADER_TERM_LEDGERS = termLedgers;
+            return cfg;
+        });
     auto nodes = simulation->getNodes();
     auto nodeIDs = simulation->getNodeIDs();
     simulation->startAllNodes();
