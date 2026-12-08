@@ -670,7 +670,9 @@ class Config : public std::enable_shared_from_this<Config>
     // the term and forfeits say (see pinFixedLeader in LeaderSchedule.h);
     // the other nodes keep their order for the later rounds, so a round of
     // the fixed leader that times out is still taken over. In a config file:
-    // the node's public key (a "G..." string). THE SAME ON EVERY VALIDATOR.
+    // the node's public key (a "G..." string), the "$name" it has in
+    // [[VALIDATORS]], or "$self" on the node itself. THE SAME NODE ON EVERY
+    // VALIDATOR.
     // It removes leader rotation altogether: one node decides the contents
     // of every ledger for as long as it answers. Not set by default.
     std::optional<NodeID> FIXED_LEADER_FOR_TESTING;

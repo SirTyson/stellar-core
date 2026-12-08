@@ -634,29 +634,43 @@ TEST_CASE("LEADER_TERM_LEDGERS configuration", "[config][leader-term]")
 
 TEST_CASE("FIXED_LEADER_FOR_TESTING configuration", "[config][leader-term]")
 {
-    auto const leader = SecretKey::fromSeed(sha256("NODE_SEED_7"));
+    auto const self = SecretKey::fromSeed(sha256("NODE_SEED_0"));
+    auto const other = SecretKey::fromSeed(sha256("NODE_SEED_1"));
+    auto const stranger = SecretKey::fromSeed(sha256("NODE_SEED_7"));
+    // A validator ("self") that lists one other validator, "node-2".
     auto load = [&](std::string const& line) {
         std::stringstream ss;
+        ss << "NODE_SEED=\"" << self.getStrKeySeed().value << "\"\n";
+        ss << "NODE_IS_VALIDATOR=true\n";
+        ss << "NODE_HOME_DOMAIN=\"org-1\"\n";
         ss << "UNSAFE_QUORUM=true\n";
+        ss << "FAILURE_SAFETY=0\n";
         ss << line << "\n";
-        ss << "[QUORUM_SET]\n";
-        ss << "THRESHOLD_PERCENT=100\n";
-        auto secretKey = SecretKey::fromSeed(sha256("NODE_SEED_0"));
-        ss << "VALIDATORS=[\"" << secretKey.getStrKeyPublic() << " A\"]\n";
+        ss << "[[HOME_DOMAINS]]\nHOME_DOMAIN=\"org-1\"\nQUALITY=\"MEDIUM\"\n";
+        ss << "[[VALIDATORS]]\nNAME=\"node-2\"\nHOME_DOMAIN=\"org-1\"\n";
+        ss << "PUBLIC_KEY=\"" << other.getStrKeyPublic() << "\"\n";
+        ss << "ADDRESS=\"127.0.0.1:11626\"\n";
         Config c;
         c.load(ss);
         return c.FIXED_LEADER_FOR_TESTING;
     };
+    auto set = [](std::string const& value) {
+        return "FIXED_LEADER_FOR_TESTING=\"" + value + "\"";
+    };
 
     REQUIRE(!Config().FIXED_LEADER_FOR_TESTING);
     REQUIRE(!load(""));
-    REQUIRE(!load("FIXED_LEADER_FOR_TESTING=\"\""));
-    REQUIRE(load("FIXED_LEADER_FOR_TESTING=\"" + leader.getStrKeyPublic() +
-                 "\"") == leader.getPublicKey());
-    // only a public key
-    REQUIRE_THROWS(load("FIXED_LEADER_FOR_TESTING=\"node-1\""));
-    REQUIRE_THROWS(load("FIXED_LEADER_FOR_TESTING=\"" +
-                        leader.getStrKeySeed().value + "\""));
+    REQUIRE(!load(set("")));
+    // a public key, of a listed validator or not
+    REQUIRE(load(set(other.getStrKeyPublic())) == other.getPublicKey());
+    REQUIRE(load(set(stranger.getStrKeyPublic())) == stranger.getPublicKey());
+    // a validator's name, and this node itself
+    REQUIRE(load(set("$node-2")) == other.getPublicKey());
+    REQUIRE(load(set("$self")) == self.getPublicKey());
+    // nothing else
+    REQUIRE_THROWS(load(set("node-2")));
+    REQUIRE_THROWS(load(set("$node-3")));
+    REQUIRE_THROWS(load(set(stranger.getStrKeySeed().value)));
     REQUIRE_THROWS(load("FIXED_LEADER_FOR_TESTING=7"));
 }
 

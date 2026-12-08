@@ -1298,16 +1298,11 @@ Config::processConfig(std::shared_ptr<cpptoml::table> t)
                  [&]() { LEADER_TERM_LEDGERS = readInt<uint32_t>(item, 1); }},
                 {"FIXED_LEADER_FOR_TESTING",
                  [&]() {
-                     auto const key = readString(item);
-                     if (key.empty())
+                     // handled below (may name a validator)
+                     if (!item.second->as<std::string>())
                      {
-                         FIXED_LEADER_FOR_TESTING.reset();
-                     }
-                     else
-                     {
-                         // throws on anything but a public key
-                         FIXED_LEADER_FOR_TESTING =
-                             KeyUtils::fromStrKey<PublicKey>(key);
+                         throw std::invalid_argument(
+                             "invalid 'FIXED_LEADER_FOR_TESTING'");
                      }
                  }},
                 {"TX_FLOOD_LEGACY_ADVERTS",
@@ -2252,6 +2247,29 @@ Config::processConfig(std::shared_ptr<cpptoml::table> t)
 
         parseNodeIDsIntoSet(t, "PREFERRED_PEER_KEYS", PREFERRED_PEER_KEYS);
         parseNodeIDsIntoSet(t, "SURVEYOR_KEYS", SURVEYOR_KEYS);
+
+        // A public key, the "$name" of a validator of [[VALIDATORS]], or
+        // "$self" for this node (whose own entry has no name other nodes'
+        // configs could share: they name it, it says "$self").
+        FIXED_LEADER_FOR_TESTING.reset();
+        if (auto fixedLeader =
+                t->get_as<std::string>("FIXED_LEADER_FOR_TESTING");
+            fixedLeader && !fixedLeader->empty())
+        {
+            PublicKey key;
+            if (!resolveNodeID(*fixedLeader, key))
+            {
+                if (*fixedLeader != "$self")
+                {
+                    throw std::invalid_argument(
+                        "FIXED_LEADER_FOR_TESTING: not a public key or the "
+                        "name of a validator: " +
+                        *fixedLeader);
+                }
+                key = NODE_SEED.getPublicKey();
+            }
+            FIXED_LEADER_FOR_TESTING = key;
+        }
 
         auto autoQSet = generateQuorumSet(validators);
         auto autoQSetStr = toString(autoQSet);
