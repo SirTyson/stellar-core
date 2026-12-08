@@ -43,6 +43,7 @@
 #include "util/XDROperators.h"
 #include <chrono>
 #include <fmt/format.h>
+#include <limits>
 #include <set>
 #include <thread>
 
@@ -1170,11 +1171,12 @@ TEST_CASE("the lead time of the first build of a term follows the size of the "
     }
 }
 
-// A network whose ledgers all carry a transaction: the node whose value
-// closed a ledger leads the next one, for up to LEADER_TERM_LEDGERS ledgers,
-// and leaders build from pre-validated candidates.
-TEST_CASE("leaders keep their term and pre-validate in a network",
-          "[herder][leader-schedule][leader-term][prevalidation][simulation]")
+// A network whose ledgers all carry a transaction, with leader terms of
+// `termLedgers` ledgers (Config::LEADER_TERM_LEDGERS on every node): the node
+// whose value closed a ledger leads the next one until the term ends, and
+// leaders build from pre-validated candidates.
+static void
+runLeaderTermNetwork(uint32_t termLedgers)
 {
     Hash networkID = sha256(getTestConfig().NETWORK_PASSPHRASE);
     auto simulation = Topologies::core(4, 0.75, networkID, [](int i) {
@@ -1185,6 +1187,7 @@ TEST_CASE("leaders keep their term and pre-validate in a network",
         // This test is about the pre-validation, which the node first in
         // line skips when it selects the next set ahead of time.
         cfg.EXPERIMENTAL_EARLY_TX_SET_SELECTION = false;
+        cfg.LEADER_TERM_LEDGERS = termLedgers;
         return cfg;
     });
     auto nodes = simulation->getNodes();
@@ -1234,6 +1237,7 @@ TEST_CASE("leaders keep their term and pre-validate in a network",
     size_t insideTerm = 0;
     size_t incumbentLed = 0;
     size_t incumbentClosed = 0;
+    size_t newTerms = 0;
     std::set<NodeID> proposers;
     simulation->crankUntil(
         [&]() {
@@ -1250,14 +1254,14 @@ TEST_CASE("leaders keep their term and pre-validate in a network",
             {
                 ++withTransactions;
             }
-            auto const schedule =
-                computeNextLeaderSchedule(prev.header, nodeIDs, true);
+            auto const schedule = computeNextLeaderSchedule(
+                prev.header, nodeIDs, true, termLedgers);
             REQUIRE(schedule.size() == 4);
             // (the genesis ledger has no proposer)
             bool const prevApplied =
                 prev.header.txSetResultHash != emptyResults &&
                 prev.header.scpValue.ext.v() != STELLAR_VALUE_BASIC;
-            if (cur.header.ledgerSeq % LEADER_TERM_LEDGERS != 0 && prevApplied)
+            if (cur.header.ledgerSeq % termLedgers != 0 && prevApplied)
             {
                 // inside a term: the node that closed the previous ledger
                 // leads this one
@@ -1273,10 +1277,10 @@ TEST_CASE("leaders keep their term and pre-validate in a network",
                     ++incumbentClosed;
                 }
             }
-            else if (cur.header.ledgerSeq % LEADER_TERM_LEDGERS == 0 &&
-                     prevApplied)
+            else if (cur.header.ledgerSeq % termLedgers == 0 && prevApplied)
             {
                 // a new term: the seeded order, known a ledger early
+                ++newTerms;
                 REQUIRE(schedule ==
                         computeLeaderSchedule(prev.header.previousLedgerHash,
                                               nodeIDs));
@@ -1286,7 +1290,8 @@ TEST_CASE("leaders keep their term and pre-validate in a network",
             auto& driver = static_cast<HerderImpl&>(nodes[1]->getHerder())
                                .getHerderSCPDriver();
             REQUIRE(driver.getLeaderSchedule(cur.header.ledgerSeq + 1) ==
-                    computeNextLeaderSchedule(cur.header, nodeIDs, true));
+                    computeNextLeaderSchedule(cur.header, nodeIDs, true,
+                                              termLedgers));
             prev = cur;
             return cur.header.ledgerSeq >= target;
         },
@@ -1314,33 +1319,83 @@ TEST_CASE("leaders keep their term and pre-validate in a network",
         // no leader proposed a set that apply found invalid
         REQUIRE(applyCounter(*node, "txset-skipped") == 0);
     }
-    INFO(fmt::format("ledgers with txs {}, inside a term {}, incumbent led "
-                     "{}, incumbent closed {}, timeouts {}, prevalidations "
-                     "used {}, cache hits {}, speculation hits {}",
-                     withTransactions, insideTerm, incumbentLed,
-                     incumbentClosed, timeouts, prevalidationsUsed, cacheHits,
-                     speculationHits));
+    INFO(fmt::format("term length {}, ledgers with txs {}, inside a term {}, "
+                     "new terms {}, incumbent led {}, incumbent closed {}, "
+                     "proposers {}, timeouts {}, prevalidations used {}, "
+                     "cache hits {}, speculation hits {}",
+                     termLedgers, withTransactions, insideTerm, newTerms,
+                     incumbentLed, incumbentClosed, proposers.size(), timeouts,
+                     prevalidationsUsed, cacheHits, speculationHits));
     // Ledgers carried the payments, one each.
     REQUIRE(withTransactions >= 30);
     REQUIRE(paid == static_cast<int64_t>(withTransactions));
     // Inside a term the incumbent always leads round 1, and closes the
     // ledger unless a round timed out (e.g. on a busy test machine).
-    REQUIRE(insideTerm >= 20);
     REQUIRE(incumbentLed == insideTerm);
     REQUIRE(static_cast<int64_t>(insideTerm - incumbentClosed) <= timeouts);
     REQUIRE(incumbentClosed * 4 >= insideTerm * 3);
-    // Terms end: leadership still rotates.
-    REQUIRE(proposers.size() >= 2);
-    // Leaders executed their own ledgers speculatively and built the next
-    // set from candidates validated on that state.
+    if (termLedgers == 1)
+    {
+        // No terms: no ledger has an incumbent, every one starts a seeded
+        // order.
+        REQUIRE(insideTerm == 0);
+        REQUIRE(newTerms >= 30);
+        REQUIRE(proposers.size() >= 2);
+    }
+    else if (termLedgers > target)
+    {
+        // The term never ends in this run: every ledger after one that
+        // applied is led by the node that closed it.
+        REQUIRE(newTerms == 0);
+        REQUIRE(insideTerm >= 30);
+    }
+    else
+    {
+        REQUIRE(insideTerm >= 20);
+        REQUIRE(newTerms >= 5);
+        // Terms end: leadership still rotates.
+        REQUIRE(proposers.size() >= 2);
+    }
+    // Leaders executed their own ledgers speculatively.
     REQUIRE(speculationHits > 0);
-    REQUIRE(prevalidationsUsed > 0);
-    REQUIRE(cacheHits > 0);
+    if (termLedgers > 1)
+    {
+        // A node that keeps leading built its next set from candidates
+        // validated on the speculatively executed state.
+        REQUIRE(prevalidationsUsed > 0);
+        REQUIRE(cacheHits > 0);
+    }
 
     for (auto const& node : nodes)
     {
         static_cast<HerderImpl&>(node->getHerder())
             .mGetTopTransactionsForTesting = nullptr;
+    }
+}
+
+TEST_CASE("leaders keep their term and pre-validate in a network",
+          "[herder][leader-schedule][leader-term][prevalidation][simulation]")
+{
+    runLeaderTermNetwork(DEFAULT_LEADER_TERM_LEDGERS);
+}
+
+// Config::LEADER_TERM_LEDGERS: the same network without terms (1), with
+// another term length, and with a term that outlasts the run (one node leads
+// for as long as its ledgers apply and its rounds do not time out).
+TEST_CASE("configured leader term length in a network",
+          "[herder][leader-schedule][leader-term][prevalidation][simulation]")
+{
+    SECTION("no terms")
+    {
+        runLeaderTermNetwork(1);
+    }
+    SECTION("terms of 3 ledgers")
+    {
+        runLeaderTermNetwork(3);
+    }
+    SECTION("a term that never ends")
+    {
+        runLeaderTermNetwork(std::numeric_limits<uint32_t>::max());
     }
 }
 

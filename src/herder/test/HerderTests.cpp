@@ -5526,16 +5526,17 @@ class LeaderBuildTestAccess
         // under the local node's signature): close one that applies a
         // transaction, after which the node leads again or, at the start of
         // a term, takes its place in the seeded order.
-        if (leaderTermOutcome(lm.getLastClosedLedgerHeader().header, true)
+        if (leaderTermOutcome(lm.getLastClosedLedgerHeader().header, true,
+                              DEFAULT_LEADER_TERM_LEDGERS)
                 .mForfeited == scp.getLocalNodeID())
         {
             auto root = herder.mApp.getRoot();
             txtest::closeLedger(
                 herder.mApp,
                 {root->tx({txtest::payment(root->getPublicKey(), 1)})});
-            REQUIRE(
-                !leaderTermOutcome(lm.getLastClosedLedgerHeader().header, true)
-                     .mForfeited);
+            REQUIRE(!leaderTermOutcome(lm.getLastClosedLedgerHeader().header,
+                                       true, DEFAULT_LEADER_TERM_LEDGERS)
+                         .mForfeited);
         }
         auto const& lcl = lm.getLastClosedLedgerHeader();
         auto qset = scp.getLocalQuorumSet();
@@ -6536,8 +6537,9 @@ TEST_CASE("the leader of a later round signs the value it proposes again",
         REQUIRE(getLcValueSignature(firstValue).nodeID == *firstLeader);
         REQUIRE(driver.validateValue(seq, ballotOf()->value, true) ==
                 SCPDriver::kFullyValidatedValue);
-        auto const outcome = leaderTermOutcome(seq, proposed, true);
-        bool const insideTerm = (seq + 1) % LEADER_TERM_LEDGERS != 0;
+        auto const outcome =
+            leaderTermOutcome(seq, proposed, true, DEFAULT_LEADER_TERM_LEDGERS);
+        bool const insideTerm = (seq + 1) % DEFAULT_LEADER_TERM_LEDGERS != 0;
         if (tied)
         {
             // kept as it is: if it closes the ledger, the first leader

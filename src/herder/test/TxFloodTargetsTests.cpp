@@ -102,11 +102,11 @@ identifiedPeers(Application::pointer const& app)
 }
 
 // Whether the slot starts a new leader term (LeaderSchedule.h: every
-// multiple of LEADER_TERM_LEDGERS does).
+// multiple of DEFAULT_LEADER_TERM_LEDGERS does).
 bool
 startsLeaderTerm(uint64_t slot)
 {
-    return slot % LEADER_TERM_LEDGERS == 0;
+    return slot % DEFAULT_LEADER_TERM_LEDGERS == 0;
 }
 
 // Whether `update.targets` is what the leader schedule gives for the state
@@ -126,7 +126,8 @@ isScheduledTargetList(HerderImpl::TxFloodTargetUpdate const& update,
     }
     REQUIRE(update.slot == update.lcl.header.ledgerSeq + 1);
     auto const schedule = computeNextLeaderSchedule(
-        update.lcl.header, validators, /*ledgersHaveResults=*/true);
+        update.lcl.header, validators, /*ledgersHaveResults=*/true,
+        DEFAULT_LEADER_TERM_LEDGERS);
     REQUIRE(schedule.size() == validators.size());
     std::vector<NodeID> expected;
     auto const round = std::max<uint32_t>(1, update.round);
@@ -184,7 +185,8 @@ checkTermPredictions(std::deque<HerderImpl::TxFloodTargetUpdate> const& history,
             continue;
         }
         auto const real = computeNextLeaderSchedule(
-            next->second, validators, /*ledgersHaveResults=*/true);
+            next->second, validators, /*ledgersHaveResults=*/true,
+            DEFAULT_LEADER_TERM_LEDGERS);
         if (std::find(update.targets->begin(), update.targets->end(),
                       real.front()) != update.targets->end())
         {
@@ -193,7 +195,9 @@ checkTermPredictions(std::deque<HerderImpl::TxFloodTargetUpdate> const& history,
         else
         {
             ++res.mWrong;
-            if (!leaderTermOutcome(next->second, true).mForfeited)
+            if (!leaderTermOutcome(next->second, true,
+                                   DEFAULT_LEADER_TERM_LEDGERS)
+                     .mForfeited)
             {
                 ++res.mWrongWithoutForfeit;
             }

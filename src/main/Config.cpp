@@ -8,6 +8,7 @@
 #include "bucket/LiveBucketList.h"
 #include "crypto/KeyUtils.h"
 #include "herder/Herder.h"
+#include "herder/LeaderSchedule.h"
 #include "history/HistoryArchive.h"
 #include "ledger/LedgerManager.h"
 #include "main/StellarCoreVersion.h"
@@ -189,6 +190,7 @@ Config::Config() : NODE_SEED(SecretKey::random())
     BACKGROUND_TX_SIG_VERIFICATION = true;
     FORCE_OLD_STYLE_PREPARE_START_TRIGGER_TIMER = false;
     TX_FLOOD_TARGET_LEADERS = 2;
+    LEADER_TERM_LEDGERS = DEFAULT_LEADER_TERM_LEDGERS;
     TX_FLOOD_LEGACY_ADVERTS = false;
     BATCH_EXECUTOR_TASKS = 0;
     NTP_DRIFT_CHECK_SERVER = "pool.ntp.org";
@@ -1296,6 +1298,8 @@ Config::processConfig(std::shared_ptr<cpptoml::table> t)
                  }},
                 {"TX_FLOOD_TARGET_LEADERS",
                  [&]() { TX_FLOOD_TARGET_LEADERS = readInt<uint32_t>(item); }},
+                {"LEADER_TERM_LEDGERS",
+                 [&]() { LEADER_TERM_LEDGERS = readInt<uint32_t>(item, 1); }},
                 {"TX_FLOOD_LEGACY_ADVERTS",
                  [&]() { TX_FLOOD_LEGACY_ADVERTS = readBool(item); }},
                 {"BATCH_EXECUTOR_TASKS",
@@ -2461,6 +2465,7 @@ Config::logBasicInfo() const
              EXPERIMENTAL_SPECULATIVE_LEDGER_APPLY ? "true" : "false");
     LOG_INFO(DEFAULT_LOG, "EXPERIMENTAL_COMPLETE_TX_SET_DURING_COMMIT={}",
              EXPERIMENTAL_COMPLETE_TX_SET_DURING_COMMIT ? "true" : "false");
+    LOG_INFO(DEFAULT_LOG, "LEADER_TERM_LEDGERS={}", LEADER_TERM_LEDGERS);
     if (EXPERIMENTAL_COMPLETE_TX_SET_DURING_COMMIT &&
         (!EXPERIMENTAL_SPECULATIVE_LEDGER_APPLY ||
          !EXPERIMENTAL_EARLY_TX_SET_SELECTION))

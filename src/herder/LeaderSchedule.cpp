@@ -5,6 +5,7 @@
 #include "herder/LeaderSchedule.h"
 #include "crypto/SHA.h"
 #include "ledger/LedgerHeaderUtils.h"
+#include "util/GlobalChecks.h"
 #include "util/XDROperators.h"
 #include "xdrpp/marshal.h"
 #include <algorithm>
@@ -37,9 +38,16 @@ computeLeaderSchedule(Hash const& seed, std::vector<NodeID> nodes)
     return res;
 }
 
+bool
+startsLeaderTerm(uint64_t ledgerSeq, uint32_t termLedgers)
+{
+    releaseAssert(termLedgers != 0);
+    return ledgerSeq % termLedgers == 0;
+}
+
 LeaderTermOutcome
 leaderTermOutcome(uint32_t ledgerSeq, StellarValue const& value,
-                  bool appliedTransactions)
+                  bool appliedTransactions, uint32_t termLedgers)
 {
     LeaderTermOutcome outcome;
     if (value.ext.v() == STELLAR_VALUE_BASIC)
@@ -51,7 +59,8 @@ leaderTermOutcome(uint32_t ledgerSeq, StellarValue const& value,
     {
         outcome.mForfeited = signer;
     }
-    else if ((static_cast<uint64_t>(ledgerSeq) + 1) % LEADER_TERM_LEDGERS != 0)
+    else if (!startsLeaderTerm(static_cast<uint64_t>(ledgerSeq) + 1,
+                               termLedgers))
     {
         outcome.mIncumbent = signer;
     }
@@ -59,12 +68,14 @@ leaderTermOutcome(uint32_t ledgerSeq, StellarValue const& value,
 }
 
 LeaderTermOutcome
-leaderTermOutcome(LedgerHeader const& lcl, bool ledgersHaveResults)
+leaderTermOutcome(LedgerHeader const& lcl, bool ledgersHaveResults,
+                  uint32_t termLedgers)
 {
     static Hash const emptyResults = xdrSha256(TransactionResultSet{});
     return leaderTermOutcome(lcl.ledgerSeq, lcl.scpValue,
                              !ledgersHaveResults ||
-                                 lcl.txSetResultHash != emptyResults);
+                                 lcl.txSetResultHash != emptyResults,
+                             termLedgers);
 }
 
 std::vector<NodeID>
@@ -96,9 +107,10 @@ computeLeaderSchedule(Hash const& seed, std::vector<NodeID> nodes,
 
 std::vector<NodeID>
 computeNextLeaderSchedule(LedgerHeader const& lcl, std::vector<NodeID> nodes,
-                          bool ledgersHaveResults)
+                          bool ledgersHaveResults, uint32_t termLedgers)
 {
-    return computeLeaderSchedule(lcl.previousLedgerHash, std::move(nodes),
-                                 leaderTermOutcome(lcl, ledgersHaveResults));
+    return computeLeaderSchedule(
+        lcl.previousLedgerHash, std::move(nodes),
+        leaderTermOutcome(lcl, ledgersHaveResults, termLedgers));
 }
 }

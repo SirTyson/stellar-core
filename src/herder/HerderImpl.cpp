@@ -577,14 +577,14 @@ HerderImpl::computeTxFloodTargets()
     // 2. With leader terms (LeaderSchedule.h) the node that closes the next
     //    ledger leads the one after it too, so the list above already names
     //    it. Not when the slot after next starts a new term (every multiple
-    //    of LEADER_TERM_LEDGERS): its first leader is the first node of the
-    //    order seeded with the LCL's hash, known from now on. That node
+    //    of Config::LEADER_TERM_LEDGERS): its first leader is the first node of
+    //    the order seeded with the LCL's hash, known from now on. That node
     //    builds its set, and validates its candidates before that, while
     //    the next ledger is still in consensus: it has to receive the
     //    transactions a ledger ahead. (A prediction: if the next ledger
     //    costs that very node its turn, another node leads, and gets the
     //    transactions when the ledger closes.)
-    if ((slot + 1) % LEADER_TERM_LEDGERS == 0)
+    if (startsLeaderTerm(slot + 1, mApp.getConfig().LEADER_TERM_LEDGERS))
     {
         auto const next = computeLeaderSchedule(
             lcl.hash, mHerderSCPDriver.getLeaderSchedule(slot));

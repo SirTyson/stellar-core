@@ -1101,8 +1101,9 @@ HerderSCPDriver::getLeaderSchedule(uint64_t slotIndex)
         {
             nodes.emplace_back(n.first);
         }
-        cache.mSchedule = computeNextLeaderSchedule(
-            lcl.header, std::move(nodes), haveResults);
+        cache.mSchedule =
+            computeNextLeaderSchedule(lcl.header, std::move(nodes), haveResults,
+                                      mApp.getConfig().LEADER_TERM_LEDGERS);
         cache.mLedgersHaveResults = haveResults;
         cache.mSlotIndex = slotIndex;
         cache.mSeed = lcl.hash;
@@ -1149,7 +1150,8 @@ HerderSCPDriver::getExpectedLeaderSchedule(uint64_t slotIndex,
     return computeLeaderSchedule(
         lcl.hash, std::move(nodes),
         leaderTermOutcome(lcl.header.ledgerSeq + 1, closingValue,
-                          appliedTransactions || !ledgersHaveResults()));
+                          appliedTransactions || !ledgersHaveResults(),
+                          mApp.getConfig().LEADER_TERM_LEDGERS));
 }
 
 std::optional<NodeID>

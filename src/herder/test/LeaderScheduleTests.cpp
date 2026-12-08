@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <fmt/format.h>
 #include <functional>
+#include <limits>
 #include <map>
 #include <set>
 
@@ -149,14 +150,16 @@ TEST_CASE("leader term outcome", "[herder][leader-schedule][leader-term]")
     NodeID const proposer = nodes[2];
     Hash const prev = sha256("ledger 100");
     // 101 + 1 is not a multiple of the term length
-    REQUIRE(LEADER_TERM_LEDGERS == 5);
+    REQUIRE(DEFAULT_LEADER_TERM_LEDGERS == 5);
     auto header = closedLedger(101, proposer, true, prev);
 
     SECTION("the node whose value closed the ledger keeps leading")
     {
         for (auto const& outcome :
-             {leaderTermOutcome(header, true), leaderTermOutcome(header, false),
-              leaderTermOutcome(101, header.scpValue, true)})
+             {leaderTermOutcome(header, true, DEFAULT_LEADER_TERM_LEDGERS),
+              leaderTermOutcome(header, false, DEFAULT_LEADER_TERM_LEDGERS),
+              leaderTermOutcome(101, header.scpValue, true,
+                                DEFAULT_LEADER_TERM_LEDGERS)})
         {
             REQUIRE(outcome.mIncumbent == proposer);
             REQUIRE(!outcome.mForfeited);
@@ -166,18 +169,84 @@ TEST_CASE("leader term outcome", "[herder][leader-schedule][leader-term]")
     {
         header.scpValue.ext.v(STELLAR_VALUE_SIGNED_MS);
         header.scpValue.ext.signedMsValue().lcValueSignature.nodeID = nodes[4];
-        REQUIRE(leaderTermOutcome(header, true).mIncumbent == nodes[4]);
+        REQUIRE(leaderTermOutcome(header, true, DEFAULT_LEADER_TERM_LEDGERS)
+                    .mIncumbent == nodes[4]);
     }
     SECTION("a term ends on every multiple of the term length")
     {
-        for (uint32_t seq = 100; seq < 100 + 3 * LEADER_TERM_LEDGERS; ++seq)
+        for (uint32_t seq = 100; seq < 100 + 3 * DEFAULT_LEADER_TERM_LEDGERS;
+             ++seq)
         {
             header.ledgerSeq = seq;
-            bool const nextStartsTerm = (seq + 1) % LEADER_TERM_LEDGERS == 0;
-            auto const outcome = leaderTermOutcome(header, true);
+            bool const nextStartsTerm =
+                (seq + 1) % DEFAULT_LEADER_TERM_LEDGERS == 0;
+            auto const outcome =
+                leaderTermOutcome(header, true, DEFAULT_LEADER_TERM_LEDGERS);
             REQUIRE(outcome.mIncumbent.has_value() == !nextStartsTerm);
             // the end of a term is not a forfeit
             REQUIRE(!outcome.mForfeited);
+        }
+    }
+    SECTION("the term length is a parameter")
+    {
+        // startsLeaderTerm: every multiple of the term length
+        REQUIRE(startsLeaderTerm(0, 1));
+        REQUIRE(startsLeaderTerm(7, 1));
+        REQUIRE(startsLeaderTerm(9, 3));
+        REQUIRE(!startsLeaderTerm(10, 3));
+        REQUIRE(startsLeaderTerm(100, DEFAULT_LEADER_TERM_LEDGERS));
+        REQUIRE(!startsLeaderTerm(101, DEFAULT_LEADER_TERM_LEDGERS));
+        uint32_t const never = std::numeric_limits<uint32_t>::max();
+        REQUIRE(!startsLeaderTerm(never - 1, never));
+        // the ledger after the largest ledger number is not a wrap-around
+        REQUIRE(!startsLeaderTerm(static_cast<uint64_t>(never) + 1, never));
+
+        for (uint32_t term : {1u, 2u, 3u, 5u, 7u, 100u, never})
+        {
+            for (uint32_t seq = 95; seq < 125; ++seq)
+            {
+                header.ledgerSeq = seq;
+                bool const nextStartsTerm =
+                    (static_cast<uint64_t>(seq) + 1) % term == 0;
+                for (auto const& outcome :
+                     {leaderTermOutcome(header, true, term),
+                      leaderTermOutcome(seq, header.scpValue, true, term)})
+                {
+                    REQUIRE(outcome.mIncumbent.has_value() == !nextStartsTerm);
+                    if (outcome.mIncumbent)
+                    {
+                        REQUIRE(outcome.mIncumbent == proposer);
+                    }
+                    REQUIRE(!outcome.mForfeited);
+                }
+                // The next ledger's order: the incumbent first, or the
+                // seeded order as it is.
+                auto const seeded =
+                    computeLeaderSchedule(header.previousLedgerHash, nodes);
+                auto const next =
+                    computeNextLeaderSchedule(header, nodes, true, term);
+                if (nextStartsTerm)
+                {
+                    REQUIRE(next == seeded);
+                }
+                else
+                {
+                    REQUIRE(next.front() == proposer);
+                }
+            }
+        }
+        // 1: no ledger has an incumbent. A term that never ends: every
+        // ledger has one, also the largest ledger number.
+        header.ledgerSeq = never;
+        REQUIRE(leaderTermOutcome(header, true, never).mIncumbent == proposer);
+        REQUIRE(!leaderTermOutcome(header, true, 1).mIncumbent);
+        // A forfeit does not depend on the term length.
+        auto const skipped = closedLedger(101, proposer, false, prev);
+        for (uint32_t term : {1u, 5u, never})
+        {
+            REQUIRE(!leaderTermOutcome(skipped, true, term).mIncumbent);
+            REQUIRE(leaderTermOutcome(skipped, true, term).mForfeited ==
+                    proposer);
         }
     }
     SECTION("a ledger that applied nothing forfeits the term")
@@ -185,20 +254,25 @@ TEST_CASE("leader term outcome", "[herder][leader-schedule][leader-term]")
         // an invalid ("skipped") transaction set, or an empty one
         auto skipped = closedLedger(101, proposer, false, prev);
         for (auto const& outcome :
-             {leaderTermOutcome(skipped, true),
-              leaderTermOutcome(101, skipped.scpValue, false)})
+             {leaderTermOutcome(skipped, true, DEFAULT_LEADER_TERM_LEDGERS),
+              leaderTermOutcome(101, skipped.scpValue, false,
+                                DEFAULT_LEADER_TERM_LEDGERS)})
         {
             REQUIRE(!outcome.mIncumbent);
             REQUIRE(outcome.mForfeited == proposer);
         }
         // unless ledgers never record results (overlay-only mode)
-        REQUIRE(leaderTermOutcome(skipped, false).mIncumbent == proposer);
-        REQUIRE(!leaderTermOutcome(skipped, false).mForfeited);
+        REQUIRE(leaderTermOutcome(skipped, false, DEFAULT_LEADER_TERM_LEDGERS)
+                    .mIncumbent == proposer);
+        REQUIRE(!leaderTermOutcome(skipped, false, DEFAULT_LEADER_TERM_LEDGERS)
+                     .mForfeited);
         // also at the end of a term: the new term's order is seeded, and
         // must not start with the node whose ledger applied nothing
         skipped.ledgerSeq = 104;
-        REQUIRE(!leaderTermOutcome(skipped, true).mIncumbent);
-        REQUIRE(leaderTermOutcome(skipped, true).mForfeited == proposer);
+        REQUIRE(!leaderTermOutcome(skipped, true, DEFAULT_LEADER_TERM_LEDGERS)
+                     .mIncumbent);
+        REQUIRE(leaderTermOutcome(skipped, true, DEFAULT_LEADER_TERM_LEDGERS)
+                    .mForfeited == proposer);
     }
     SECTION("a consensus-level empty-tx-set value forfeits the term")
     {
@@ -206,20 +280,24 @@ TEST_CASE("leader term outcome", "[herder][leader-schedule][leader-term]")
         header.scpValue.ext.proposedValue().lcValueSignature.nodeID = proposer;
         for (bool haveResults : {true, false})
         {
-            auto const outcome = leaderTermOutcome(header, haveResults);
+            auto const outcome = leaderTermOutcome(header, haveResults,
+                                                   DEFAULT_LEADER_TERM_LEDGERS);
             REQUIRE(!outcome.mIncumbent);
             REQUIRE(outcome.mForfeited == proposer);
         }
         header.scpValue.ext.v(STELLAR_VALUE_EMPTY_TX_SET_MS);
         header.scpValue.ext.proposedMsValue().lcValueSignature.nodeID =
             proposer;
-        REQUIRE(leaderTermOutcome(header, false).mForfeited == proposer);
+        REQUIRE(leaderTermOutcome(header, false, DEFAULT_LEADER_TERM_LEDGERS)
+                    .mForfeited == proposer);
     }
     SECTION("an unsigned value names nobody")
     {
         header.scpValue.ext.v(STELLAR_VALUE_BASIC);
-        REQUIRE(!leaderTermOutcome(header, true).mIncumbent);
-        REQUIRE(!leaderTermOutcome(header, true).mForfeited);
+        REQUIRE(!leaderTermOutcome(header, true, DEFAULT_LEADER_TERM_LEDGERS)
+                     .mIncumbent);
+        REQUIRE(!leaderTermOutcome(header, true, DEFAULT_LEADER_TERM_LEDGERS)
+                     .mForfeited);
     }
 }
 
@@ -235,7 +313,8 @@ TEST_CASE("next leader schedule", "[herder][leader-schedule][leader-term]")
 
     SECTION("the incumbent leads round 1, the seeded order follows")
     {
-        auto schedule = computeNextLeaderSchedule(header, nodes, true);
+        auto schedule = computeNextLeaderSchedule(header, nodes, true,
+                                                  DEFAULT_LEADER_TERM_LEDGERS);
         REQUIRE(schedule.size() == nodes.size());
         REQUIRE(schedule[0] == proposer);
         REQUIRE(std::vector<NodeID>(schedule.begin() + 1, schedule.end()) ==
@@ -246,13 +325,16 @@ TEST_CASE("next leader schedule", "[herder][leader-schedule][leader-term]")
         // Known one ledger early: nothing else of the closed ledger's
         // header moves the order.
         auto fresh = closedLedger(104, proposer, true, prev);
-        REQUIRE(computeNextLeaderSchedule(fresh, nodes, true) == seeded);
+        REQUIRE(computeNextLeaderSchedule(
+                    fresh, nodes, true, DEFAULT_LEADER_TERM_LEDGERS) == seeded);
         fresh.txSetResultHash = sha256("other results");
         fresh.scpValue.txSetHash = sha256("other set");
         fresh.bucketListHash = sha256("other state");
-        REQUIRE(computeNextLeaderSchedule(fresh, nodes, true) == seeded);
+        REQUIRE(computeNextLeaderSchedule(
+                    fresh, nodes, true, DEFAULT_LEADER_TERM_LEDGERS) == seeded);
         fresh.previousLedgerHash = sha256("another ledger 103");
-        REQUIRE(computeNextLeaderSchedule(fresh, nodes, true) ==
+        REQUIRE(computeNextLeaderSchedule(fresh, nodes, true,
+                                          DEFAULT_LEADER_TERM_LEDGERS) ==
                 computeLeaderSchedule(fresh.previousLedgerHash, nodes));
     }
     SECTION("a leader that forfeited its term goes last")
@@ -262,7 +344,8 @@ TEST_CASE("next leader schedule", "[herder][leader-schedule][leader-term]")
         for (auto const& forfeiter : nodes)
         {
             auto skipped = closedLedger(101, forfeiter, false, prev);
-            auto schedule = computeNextLeaderSchedule(skipped, nodes, true);
+            auto schedule = computeNextLeaderSchedule(
+                skipped, nodes, true, DEFAULT_LEADER_TERM_LEDGERS);
             REQUIRE(schedule.size() == nodes.size());
             REQUIRE(schedule.back() == forfeiter);
             REQUIRE(schedule.front() != forfeiter);
@@ -275,14 +358,16 @@ TEST_CASE("next leader schedule", "[herder][leader-schedule][leader-term]")
     SECTION("a new term takes the seeded order as it is")
     {
         auto last = closedLedger(104, proposer, true, prev);
-        REQUIRE(computeNextLeaderSchedule(last, nodes, true) == seeded);
+        REQUIRE(computeNextLeaderSchedule(
+                    last, nodes, true, DEFAULT_LEADER_TERM_LEDGERS) == seeded);
     }
     SECTION("unless the last ledger of the old term forfeited")
     {
         for (auto const& forfeiter : nodes)
         {
             auto last = closedLedger(104, forfeiter, false, prev);
-            auto schedule = computeNextLeaderSchedule(last, nodes, true);
+            auto schedule = computeNextLeaderSchedule(
+                last, nodes, true, DEFAULT_LEADER_TERM_LEDGERS);
             REQUIRE(schedule.back() == forfeiter);
             REQUIRE(schedule.front() != forfeiter);
         }
@@ -291,10 +376,12 @@ TEST_CASE("next leader schedule", "[herder][leader-schedule][leader-term]")
     {
         auto fewer = nodes;
         fewer.erase(std::find(fewer.begin(), fewer.end(), proposer));
-        REQUIRE(computeNextLeaderSchedule(header, fewer, true) ==
+        REQUIRE(computeNextLeaderSchedule(header, fewer, true,
+                                          DEFAULT_LEADER_TERM_LEDGERS) ==
                 computeLeaderSchedule(prev, fewer));
         auto skipped = closedLedger(101, proposer, false, prev);
-        REQUIRE(computeNextLeaderSchedule(skipped, fewer, true) ==
+        REQUIRE(computeNextLeaderSchedule(skipped, fewer, true,
+                                          DEFAULT_LEADER_TERM_LEDGERS) ==
                 computeLeaderSchedule(prev, fewer));
     }
     SECTION("every node computes the same schedule")
@@ -302,14 +389,16 @@ TEST_CASE("next leader schedule", "[herder][leader-schedule][leader-term]")
         for (bool applied : {true, false})
         {
             auto closed = closedLedger(101, proposer, applied, prev);
-            auto schedule = computeNextLeaderSchedule(closed, nodes, true);
+            auto schedule = computeNextLeaderSchedule(
+                closed, nodes, true, DEFAULT_LEADER_TERM_LEDGERS);
             for (int i = 0; i < 10; i++)
             {
                 auto shuffled = nodes;
                 stellar::shuffle(shuffled.begin(), shuffled.end(),
                                  getGlobalRandomEngine());
-                REQUIRE(computeNextLeaderSchedule(closed, shuffled, true) ==
-                        schedule);
+                REQUIRE(computeNextLeaderSchedule(
+                            closed, shuffled, true,
+                            DEFAULT_LEADER_TERM_LEDGERS) == schedule);
             }
         }
     }
@@ -317,15 +406,19 @@ TEST_CASE("next leader schedule", "[herder][leader-schedule][leader-term]")
     {
         // While ledger 101 is in its ballot, its header does not exist yet:
         // the seed (the hash of ledger 100) and the value do.
-        REQUIRE(
-            computeLeaderSchedule(
-                prev, nodes, leaderTermOutcome(101, header.scpValue, true)) ==
-            computeNextLeaderSchedule(header, nodes, true));
+        REQUIRE(computeLeaderSchedule(
+                    prev, nodes,
+                    leaderTermOutcome(101, header.scpValue, true,
+                                      DEFAULT_LEADER_TERM_LEDGERS)) ==
+                computeNextLeaderSchedule(header, nodes, true,
+                                          DEFAULT_LEADER_TERM_LEDGERS));
         auto skipped = closedLedger(101, proposer, false, prev);
-        REQUIRE(
-            computeLeaderSchedule(
-                prev, nodes, leaderTermOutcome(101, skipped.scpValue, false)) ==
-            computeNextLeaderSchedule(skipped, nodes, true));
+        REQUIRE(computeLeaderSchedule(
+                    prev, nodes,
+                    leaderTermOutcome(101, skipped.scpValue, false,
+                                      DEFAULT_LEADER_TERM_LEDGERS)) ==
+                computeNextLeaderSchedule(skipped, nodes, true,
+                                          DEFAULT_LEADER_TERM_LEDGERS));
     }
 }
 
@@ -345,7 +438,8 @@ TEST_CASE("leader terms over a chain of ledgers",
             closedLedger(1, nodes[0], false, sha256("genesis parent"));
         for (uint32_t seq = 2; seq < 400; ++seq)
         {
-            auto schedule = computeNextLeaderSchedule(lcl, nodes, true);
+            auto schedule = computeNextLeaderSchedule(
+                lcl, nodes, true, DEFAULT_LEADER_TERM_LEDGERS);
             REQUIRE(schedule.size() == n);
             leaders[seq] = schedule[0];
             auto const& proposer =
@@ -362,10 +456,10 @@ TEST_CASE("leader terms over a chain of ledgers",
     {
         auto [leaders, proposers] = run(never, never);
         std::set<NodeID> seen;
-        for (uint32_t seq = 5; seq + LEADER_TERM_LEDGERS < 400;
-             seq += LEADER_TERM_LEDGERS)
+        for (uint32_t seq = 5; seq + DEFAULT_LEADER_TERM_LEDGERS < 400;
+             seq += DEFAULT_LEADER_TERM_LEDGERS)
         {
-            for (uint32_t i = 1; i < LEADER_TERM_LEDGERS; ++i)
+            for (uint32_t i = 1; i < DEFAULT_LEADER_TERM_LEDGERS; ++i)
             {
                 REQUIRE(leaders[seq + i] == leaders[seq]);
             }
@@ -378,17 +472,17 @@ TEST_CASE("leader terms over a chain of ledgers",
     {
         // round 1 fails in the second ledger of every term
         auto fails = [](uint32_t seq) {
-            return seq % LEADER_TERM_LEDGERS == 1;
+            return seq % DEFAULT_LEADER_TERM_LEDGERS == 1;
         };
         auto [leaders, proposers] = run(fails, never);
-        for (uint32_t seq = 10; seq + LEADER_TERM_LEDGERS < 400;
-             seq += LEADER_TERM_LEDGERS)
+        for (uint32_t seq = 10; seq + DEFAULT_LEADER_TERM_LEDGERS < 400;
+             seq += DEFAULT_LEADER_TERM_LEDGERS)
         {
             // the term's first leader led two ledgers, and lost the second
             REQUIRE(leaders[seq + 1] == leaders[seq]);
             REQUIRE(proposers[seq + 1] != leaders[seq]);
             // from the next ledger on, the node that closed it leads
-            for (uint32_t i = 2; i < LEADER_TERM_LEDGERS; ++i)
+            for (uint32_t i = 2; i < DEFAULT_LEADER_TERM_LEDGERS; ++i)
             {
                 REQUIRE(leaders[seq + i] == proposers[seq + 1]);
                 REQUIRE(leaders[seq + i] != leaders[seq]);
@@ -398,11 +492,11 @@ TEST_CASE("leader terms over a chain of ledgers",
     SECTION("a ledger that applied nothing rotates the leader at once")
     {
         auto skipped = [](uint32_t seq) {
-            return seq % LEADER_TERM_LEDGERS == 2;
+            return seq % DEFAULT_LEADER_TERM_LEDGERS == 2;
         };
         auto [leaders, proposers] = run(never, skipped);
-        for (uint32_t seq = 10; seq + LEADER_TERM_LEDGERS < 400;
-             seq += LEADER_TERM_LEDGERS)
+        for (uint32_t seq = 10; seq + DEFAULT_LEADER_TERM_LEDGERS < 400;
+             seq += DEFAULT_LEADER_TERM_LEDGERS)
         {
             REQUIRE(leaders[seq + 1] == leaders[seq]);
             REQUIRE(leaders[seq + 2] == leaders[seq]);

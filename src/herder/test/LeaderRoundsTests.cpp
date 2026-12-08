@@ -121,8 +121,8 @@ TEST_CASE("leader schedule drives consensus on a healthy network",
     REQUIRE(closed.size() >= 10);
     for (auto const& c : closed)
     {
-        auto schedule =
-            computeNextLeaderSchedule(c.second.mPrevious, nodeIDs, true);
+        auto schedule = computeNextLeaderSchedule(
+            c.second.mPrevious, nodeIDs, true, DEFAULT_LEADER_TERM_LEDGERS);
         auto expected = computeLeaderSchedule(
             c.second.mPrevious.previousLedgerHash, nodeIDs);
         if (c.second.mPrevious.scpValue.ext.v() != STELLAR_VALUE_BASIC)
@@ -221,8 +221,8 @@ TEST_CASE("leader schedule fails over when a validator is down",
     for (auto const& c : closed)
     {
         // the schedule covers the whole quorum set, including the dead node
-        auto schedule =
-            computeNextLeaderSchedule(c.second.mPrevious, allNodes, true);
+        auto schedule = computeNextLeaderSchedule(
+            c.second.mPrevious, allNodes, true, DEFAULT_LEADER_TERM_LEDGERS);
         REQUIRE(schedule.size() == 3);
         // every ledger closed anyway, with a live node's proposal
         REQUIRE(c.second.mProposer != dead);

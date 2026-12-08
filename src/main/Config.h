@@ -650,6 +650,17 @@ class Config : public std::enable_shared_from_this<Config>
     // background). Experimental; defaults to 2.
     uint32_t TX_FLOOD_TARGET_LEADERS;
 
+    // Experimental. Length of a leader term, in ledgers (see
+    // LeaderSchedule.h): the node whose value closed a ledger leads the next
+    // one too, until the next ledger number that is a multiple of this
+    // value, where a new seeded order starts. 1 means no terms. A value
+    // larger than any ledger number the network reaches means terms never
+    // end by themselves: one node leads until it forfeits (a ledger that
+    // applies nothing) or one of its rounds times out. Must be at least 1
+    // and THE SAME ON EVERY VALIDATOR: it is an input of the leader
+    // schedule, and nodes that differ disagree on who leads. Defaults to 5.
+    uint32_t LEADER_TERM_LEDGERS;
+
     // Experimental. true: no target list at all; transactions are advertised
     // to every peer and fetched on demand, as before TX_FLOOD_TARGET_LEADERS
     // existed. For comparing the two ways of sending with one build.

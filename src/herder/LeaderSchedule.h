@@ -25,14 +25,23 @@ std::vector<NodeID> computeLeaderSchedule(Hash const& seed,
                                           std::vector<NodeID> nodes);
 
 // Leader terms: the node whose value closed a ledger leads the next one too,
-// for up to LEADER_TERM_LEDGERS ledgers in a row. A stable leader can prepare
-// its next transaction set while the previous ledger is still in its ballot
-// (see HerderImpl::startProposalPrevalidation).
+// for up to `termLedgers` ledgers in a row (Config::LEADER_TERM_LEDGERS). A
+// stable leader can prepare its next transaction set while the previous
+// ledger is still in its ballot (see HerderImpl::startProposalPrevalidation).
 //
-// Terms end on fixed ledger numbers (every multiple of LEADER_TERM_LEDGERS
-// starts a new one), so that the schedule of a slot is a function of the
-// previous ledger's header alone, as before.
-constexpr uint32_t LEADER_TERM_LEDGERS = 5;
+// Terms end on fixed ledger numbers (every multiple of `termLedgers` starts a
+// new one), so that the schedule of a slot is a function of the previous
+// ledger's header and the term length alone. Every validator must use the
+// same term length: nodes that differ disagree on who leads.
+//  * 1: no terms, every ledger starts a new seeded order.
+//  * A value larger than any ledger number the network reaches: terms never
+//    end by themselves; a leader keeps leading until it forfeits or one of
+//    its rounds times out (below).
+constexpr uint32_t DEFAULT_LEADER_TERM_LEDGERS = 5;
+
+// Whether `ledgerSeq` is the first ledger of a term of `termLedgers` ledgers
+// (which must not be 0).
+bool startsLeaderTerm(uint64_t ledgerSeq, uint32_t termLedgers);
 
 // What the ledger `ledgerSeq`, closed with `value`, means for the leader of
 // the next ledger.
@@ -46,9 +55,9 @@ constexpr uint32_t LEADER_TERM_LEDGERS = 5;
 //        That covers a ledger whose transaction set was found invalid at
 //        apply, and an honestly empty ledger: nothing is lost by rotating
 //        after one.
-// There is no incumbent when the next ledger starts a new term (every
-// multiple of LEADER_TERM_LEDGERS); a forfeit counts there too. Neither is
-// set when `value` is unsigned (the genesis ledger).
+// There is no incumbent when the next ledger starts a new term (see
+// startsLeaderTerm); a forfeit counts there too. Neither is set when `value`
+// is unsigned (the genesis ledger).
 //
 // A leader whose round times out loses the term as well, without being named
 // here: the leader of the round that closes the ledger signs the value it
@@ -62,14 +71,16 @@ struct LeaderTermOutcome
 };
 LeaderTermOutcome leaderTermOutcome(uint32_t ledgerSeq,
                                     StellarValue const& value,
-                                    bool appliedTransactions);
+                                    bool appliedTransactions,
+                                    uint32_t termLedgers);
 
 // The same from the header of a closed ledger, where "applied no transaction"
 // reads: `txSetResultHash` is the hash of an empty result set. Only checked
 // with `ledgersHaveResults`; without it (the test-only overlay-only mode,
 // where no ledger records results) every ledger counts as having applied.
 LeaderTermOutcome leaderTermOutcome(LedgerHeader const& lcl,
-                                    bool ledgersHaveResults);
+                                    bool ledgersHaveResults,
+                                    uint32_t termLedgers);
 
 // The leader schedule of the ledger after `lcl`.
 //
@@ -83,7 +94,8 @@ LeaderTermOutcome leaderTermOutcome(LedgerHeader const& lcl,
 // other nodes is kept.
 std::vector<NodeID> computeNextLeaderSchedule(LedgerHeader const& lcl,
                                               std::vector<NodeID> nodes,
-                                              bool ledgersHaveResults);
+                                              bool ledgersHaveResults,
+                                              uint32_t termLedgers);
 
 // The same, for a ledger that has not closed yet: `seed` is the hash of the
 // ledger before it and `outcome` what it is expected to mean for its leader.
