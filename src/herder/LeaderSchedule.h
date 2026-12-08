@@ -35,8 +35,10 @@ std::vector<NodeID> computeLeaderSchedule(Hash const& seed,
 // same term length: nodes that differ disagree on who leads.
 //  * 1: no terms, every ledger starts a new seeded order.
 //  * A value larger than any ledger number the network reaches: terms never
-//    end by themselves; a leader keeps leading until it forfeits or one of
-//    its rounds times out (below).
+//    end by themselves; a leader keeps leading until it forfeits or the
+//    leader of a later round closes a ledger under its own signature
+//    (below). Nothing then bounds how long a slow leader whose values still
+//    close keeps its place.
 constexpr uint32_t DEFAULT_LEADER_TERM_LEDGERS = 5;
 
 // Whether `ledgerSeq` is the first ledger of a term of `termLedgers` ledgers

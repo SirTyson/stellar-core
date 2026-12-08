@@ -1293,6 +1293,16 @@ runLeaderTermNetwork(uint32_t termLedgers)
             REQUIRE(driver.getLeaderSchedule(cur.header.ledgerSeq + 1) ==
                     computeNextLeaderSchedule(cur.header, nodeIDs, true,
                                               termLedgers));
+            // And predicts the leaders of the ledger after that with the
+            // same term length: here, if the next ledger were closed by
+            // this one's proposer and applied transactions.
+            REQUIRE(
+                driver.getExpectedLeaderSchedule(cur.header.ledgerSeq + 2,
+                                                 cur.header.scpValue, true) ==
+                computeLeaderSchedule(
+                    cur.hash, nodeIDs,
+                    leaderTermOutcome(cur.header.ledgerSeq + 1,
+                                      cur.header.scpValue, true, termLedgers)));
             prev = cur;
             return cur.header.ledgerSeq >= target;
         },

@@ -596,6 +596,42 @@ TEST_CASE("FILTERED_G_ADDRESSES configuration", "[config]")
     REQUIRE_NOTHROW(c.load(ss));
 }
 
+TEST_CASE("LEADER_TERM_LEDGERS configuration", "[config][leader-term]")
+{
+    auto configWith = [](std::string const& line) {
+        std::stringstream ss;
+        ss << "UNSAFE_QUORUM=true\n";
+        ss << line << "\n";
+        ss << "[QUORUM_SET]\n";
+        ss << "THRESHOLD_PERCENT=100\n";
+        auto hash = sha256(fmt::format("NODE_SEED_{}", 0));
+        auto secretKey = SecretKey::fromSeed(hash);
+        ss << "VALIDATORS=[\"" << secretKey.getStrKeyPublic() << " A\"]\n";
+        return ss.str();
+    };
+    auto load = [&](std::string const& line) {
+        std::stringstream ss(configWith(line));
+        Config c;
+        c.load(ss);
+        return c.LEADER_TERM_LEDGERS;
+    };
+
+    REQUIRE(Config().LEADER_TERM_LEDGERS == 5);
+    // not set: the default
+    REQUIRE(load("") == 5);
+    REQUIRE(load("LEADER_TERM_LEDGERS=1") == 1);
+    REQUIRE(load("LEADER_TERM_LEDGERS=12") == 12);
+    // the largest value: a term that never ends
+    REQUIRE(load("LEADER_TERM_LEDGERS=4294967295") == 4294967295u);
+    // a term has at least one ledger
+    REQUIRE_THROWS(load("LEADER_TERM_LEDGERS=0"));
+    REQUIRE_THROWS(load("LEADER_TERM_LEDGERS=-1"));
+    // values above the range are refused, not wrapped into it
+    REQUIRE_THROWS(load("LEADER_TERM_LEDGERS=4294967296"));
+    REQUIRE_THROWS(load("LEADER_TERM_LEDGERS=4294967297"));
+    REQUIRE_THROWS(load("LEADER_TERM_LEDGERS=4294967301"));
+}
+
 // Test that the config loader rejects validator configs with all validators
 // marked low quality (including 'self').
 TEST_CASE("reject all low quality validators config", "[config]")

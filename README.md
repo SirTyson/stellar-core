@@ -568,7 +568,7 @@ Every run in the series that passed its checks, on the largest network each PR w
 
 Here is a set of config flags that have been added as part of these experiments, and the values we set for performance tests.
 
-Unconditional on this branch: scheduled leader rounds and 5-ledger terms, leader-only block building, the Rust QUIC overlay, leader tx-set push, and the execute/commit split.
+Unconditional on this branch: scheduled leader rounds and leader terms (5 ledgers unless `LEADER_TERM_LEDGERS` is set), leader-only block building, the Rust QUIC overlay, leader tx-set push, and the execute/commit split.
 
 | Gate / Setting | Used in this run | Controls |
 |---|---|---|
@@ -576,6 +576,7 @@ Unconditional on this branch: scheduled leader rounds and 5-ledger terms, leader
 | `EXPERIMENTAL_EARLY_TX_SET_SELECTION` | `true` | Select next leader's tx set during consensus on the current ledger |
 | `EXPERIMENTAL_COMPLETE_TX_SET_DURING_COMMIT` | `true` (default `false`) | Finalize the early tx set on `ExecutedLedgerState` while committing the previous ledger |
 | `TX_FLOOD_TARGET_LEADERS` | `2` | Upcoming round leaders receiving direct tx bodies (`0` = all validators in schedule) |
+| `LEADER_TERM_LEDGERS` | `5` (default) | Ledgers a node keeps leading before a new seeded order starts (`1` = no terms; `4294967295` = a term never ends by itself). Must be the same on every validator |
 | `TX_FLOOD_LEGACY_ADVERTS` | `false` | Revert to legacy INV/GETDATA tx flooding |
 | `EXPERIMENTAL_TX_SET_TREE` | `"coded"` (default `"off"`) | Tx-set push mode: `off`, `star`, `hash`, `rtt`, or `coded` (Reed-Solomon) |
 | `EXPERIMENTAL_TX_SET_TREE_FANOUT` | `0` | Fanout of the `hash` and `rtt` push modes (`0` = minimum 2-hop fanout); not used by `coded` |

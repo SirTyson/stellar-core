@@ -106,7 +106,7 @@ identifiedPeers(Application::pointer const& app)
 bool
 startsLeaderTerm(uint64_t slot)
 {
-    return slot % DEFAULT_LEADER_TERM_LEDGERS == 0;
+    return startsLeaderTerm(slot, DEFAULT_LEADER_TERM_LEDGERS);
 }
 
 // Whether `update.targets` is what the leader schedule gives for the state

@@ -515,17 +515,12 @@ template <typename T>
 std::enable_if_t<std::is_unsigned_v<T>, T>
 castInt(int64_t v, std::string const& name, T min, T max)
 {
-    if (v < 0)
+    // Compared as 64-bit values: narrowing first would let a value above T's
+    // range wrap into it (4294967297 read as 1 for a uint32_t).
+    if (v < 0 || static_cast<uint64_t>(v) < static_cast<uint64_t>(min) ||
+        static_cast<uint64_t>(v) > static_cast<uint64_t>(max))
     {
         throw std::invalid_argument(fmt::format(FMT_STRING("bad '{}'"), name));
-    }
-    else
-    {
-        if (static_cast<T>(v) < min || static_cast<T>(v) > max)
-        {
-            throw std::invalid_argument(
-                fmt::format(FMT_STRING("bad '{}'"), name));
-        }
     }
     return static_cast<T>(v);
 }
@@ -2465,7 +2460,6 @@ Config::logBasicInfo() const
              EXPERIMENTAL_SPECULATIVE_LEDGER_APPLY ? "true" : "false");
     LOG_INFO(DEFAULT_LOG, "EXPERIMENTAL_COMPLETE_TX_SET_DURING_COMMIT={}",
              EXPERIMENTAL_COMPLETE_TX_SET_DURING_COMMIT ? "true" : "false");
-    LOG_INFO(DEFAULT_LOG, "LEADER_TERM_LEDGERS={}", LEADER_TERM_LEDGERS);
     if (EXPERIMENTAL_COMPLETE_TX_SET_DURING_COMMIT &&
         (!EXPERIMENTAL_SPECULATIVE_LEDGER_APPLY ||
          !EXPERIMENTAL_EARLY_TX_SET_SELECTION))
@@ -2475,6 +2469,7 @@ Config::logBasicInfo() const
                     "without EXPERIMENTAL_SPECULATIVE_LEDGER_APPLY and "
                     "EXPERIMENTAL_EARLY_TX_SET_SELECTION");
     }
+    LOG_INFO(DEFAULT_LOG, "LEADER_TERM_LEDGERS={}", LEADER_TERM_LEDGERS);
     LOG_INFO(DEFAULT_LOG,
              "EXPERIMENTAL_EARLY_TX_SET_SELECTION={}, "
              "EXPERIMENTAL_TX_SET_PULL_MARGIN_PERCENT={}",
