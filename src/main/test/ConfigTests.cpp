@@ -632,6 +632,34 @@ TEST_CASE("LEADER_TERM_LEDGERS configuration", "[config][leader-term]")
     REQUIRE_THROWS(load("LEADER_TERM_LEDGERS=4294967301"));
 }
 
+TEST_CASE("FIXED_LEADER_FOR_TESTING configuration", "[config][leader-term]")
+{
+    auto const leader = SecretKey::fromSeed(sha256("NODE_SEED_7"));
+    auto load = [&](std::string const& line) {
+        std::stringstream ss;
+        ss << "UNSAFE_QUORUM=true\n";
+        ss << line << "\n";
+        ss << "[QUORUM_SET]\n";
+        ss << "THRESHOLD_PERCENT=100\n";
+        auto secretKey = SecretKey::fromSeed(sha256("NODE_SEED_0"));
+        ss << "VALIDATORS=[\"" << secretKey.getStrKeyPublic() << " A\"]\n";
+        Config c;
+        c.load(ss);
+        return c.FIXED_LEADER_FOR_TESTING;
+    };
+
+    REQUIRE(!Config().FIXED_LEADER_FOR_TESTING);
+    REQUIRE(!load(""));
+    REQUIRE(!load("FIXED_LEADER_FOR_TESTING=\"\""));
+    REQUIRE(load("FIXED_LEADER_FOR_TESTING=\"" + leader.getStrKeyPublic() +
+                 "\"") == leader.getPublicKey());
+    // only a public key
+    REQUIRE_THROWS(load("FIXED_LEADER_FOR_TESTING=\"node-1\""));
+    REQUIRE_THROWS(load("FIXED_LEADER_FOR_TESTING=\"" +
+                        leader.getStrKeySeed().value + "\""));
+    REQUIRE_THROWS(load("FIXED_LEADER_FOR_TESTING=7"));
+}
+
 // Test that the config loader rejects validator configs with all validators
 // marked low quality (including 'self').
 TEST_CASE("reject all low quality validators config", "[config]")

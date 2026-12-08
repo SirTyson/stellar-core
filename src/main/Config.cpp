@@ -49,6 +49,7 @@ static std::unordered_set<std::string> const TESTING_ONLY_OPTIONS = {
     "UPDATE_SOROBAN_COSTS_DURING_PROTOCOL_UPGRADE_FOR_TESTING",
     "ARTIFICIALLY_ACCELERATE_TIME_FOR_TESTING",
     "EXPERIMENTAL_TX_SET_TREE_WITHHOLDERS_FOR_TESTING",
+    "FIXED_LEADER_FOR_TESTING",
     "ARTIFICIALLY_SET_CLOSE_TIME_FOR_TESTING",
     "ARTIFICIALLY_REPLAY_WITH_NEWEST_BUCKET_LOGIC_FOR_TESTING",
     "OP_APPLY_SLEEP_TIME_DURATION_FOR_TESTING",
@@ -1295,6 +1296,20 @@ Config::processConfig(std::shared_ptr<cpptoml::table> t)
                  [&]() { TX_FLOOD_TARGET_LEADERS = readInt<uint32_t>(item); }},
                 {"LEADER_TERM_LEDGERS",
                  [&]() { LEADER_TERM_LEDGERS = readInt<uint32_t>(item, 1); }},
+                {"FIXED_LEADER_FOR_TESTING",
+                 [&]() {
+                     auto const key = readString(item);
+                     if (key.empty())
+                     {
+                         FIXED_LEADER_FOR_TESTING.reset();
+                     }
+                     else
+                     {
+                         // throws on anything but a public key
+                         FIXED_LEADER_FOR_TESTING =
+                             KeyUtils::fromStrKey<PublicKey>(key);
+                     }
+                 }},
                 {"TX_FLOOD_LEGACY_ADVERTS",
                  [&]() { TX_FLOOD_LEGACY_ADVERTS = readBool(item); }},
                 {"BATCH_EXECUTOR_TASKS",
@@ -2470,6 +2485,13 @@ Config::logBasicInfo() const
                     "EXPERIMENTAL_EARLY_TX_SET_SELECTION");
     }
     LOG_INFO(DEFAULT_LOG, "LEADER_TERM_LEDGERS={}", LEADER_TERM_LEDGERS);
+    if (FIXED_LEADER_FOR_TESTING)
+    {
+        LOG_WARNING(DEFAULT_LOG,
+                    "FIXED_LEADER_FOR_TESTING={}: this node leads every "
+                    "ledger, there is no leader rotation",
+                    KeyUtils::toStrKey(*FIXED_LEADER_FOR_TESTING));
+    }
     LOG_INFO(DEFAULT_LOG,
              "EXPERIMENTAL_EARLY_TX_SET_SELECTION={}, "
              "EXPERIMENTAL_TX_SET_PULL_MARGIN_PERCENT={}",

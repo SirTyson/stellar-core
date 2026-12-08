@@ -105,6 +105,21 @@ computeLeaderSchedule(Hash const& seed, std::vector<NodeID> nodes,
     return schedule;
 }
 
+void
+pinFixedLeader(std::vector<NodeID>& schedule,
+               std::optional<NodeID> const& fixedLeader)
+{
+    if (!fixedLeader)
+    {
+        return;
+    }
+    auto it = std::find(schedule.begin(), schedule.end(), *fixedLeader);
+    if (it != schedule.end())
+    {
+        std::rotate(schedule.begin(), it, it + 1);
+    }
+}
+
 std::vector<NodeID>
 computeNextLeaderSchedule(LedgerHeader const& lcl, std::vector<NodeID> nodes,
                           bool ledgersHaveResults, uint32_t termLedgers)

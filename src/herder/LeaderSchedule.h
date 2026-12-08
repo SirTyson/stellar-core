@@ -104,4 +104,14 @@ std::vector<NodeID> computeNextLeaderSchedule(LedgerHeader const& lcl,
 std::vector<NodeID> computeLeaderSchedule(Hash const& seed,
                                           std::vector<NodeID> nodes,
                                           LeaderTermOutcome const& outcome);
+
+// For experiments (Config::FIXED_LEADER_FOR_TESTING): moves `fixedLeader`,
+// when it is set and one of `schedule`, to the front, so that it leads round
+// 1. The order of the other nodes is kept: they lead the later rounds, as
+// they would without it, when its round times out. To be applied to every
+// order that leads a slot, after everything else: neither the end of a term
+// nor a forfeit moves the fixed leader. Like the term length, the setting
+// must be the same on every validator.
+void pinFixedLeader(std::vector<NodeID>& schedule,
+                    std::optional<NodeID> const& fixedLeader);
 }

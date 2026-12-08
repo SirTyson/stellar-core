@@ -577,6 +577,7 @@ Unconditional on this branch: scheduled leader rounds and leader terms (5 ledger
 | `EXPERIMENTAL_COMPLETE_TX_SET_DURING_COMMIT` | `true` (default `false`) | Finalize the early tx set on `ExecutedLedgerState` while committing the previous ledger |
 | `TX_FLOOD_TARGET_LEADERS` | `2` | Upcoming round leaders receiving direct tx bodies (`0` = all validators in schedule) |
 | `LEADER_TERM_LEDGERS` | `5` (default) | Ledgers a node keeps leading before a new seeded order starts (`1` = no terms; `4294967295` = a term never ends by itself). Must be the same on every validator |
+| `FIXED_LEADER_FOR_TESTING` | not set | Public key of a validator that leads round 1 of every ledger (experiments only; no leader rotation). Must be the same on every validator |
 | `TX_FLOOD_LEGACY_ADVERTS` | `false` | Revert to legacy INV/GETDATA tx flooding |
 | `EXPERIMENTAL_TX_SET_TREE` | `"coded"` (default `"off"`) | Tx-set push mode: `off`, `star`, `hash`, `rtt`, or `coded` (Reed-Solomon) |
 | `EXPERIMENTAL_TX_SET_TREE_FANOUT` | `0` | Fanout of the `hash` and `rtt` push modes (`0` = minimum 2-hop fanout); not used by `coded` |

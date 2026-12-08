@@ -474,7 +474,8 @@ HerderImpl::updateTxSetTree()
     // (its term), or a new order starts, seeded with the last closed
     // ledger's hash (see LeaderSchedule.h).
     std::vector<NodeID> afterLeaders = nextLeaders;
-    auto const fresh = computeLeaderSchedule(lcl.hash, nodes);
+    auto fresh = computeLeaderSchedule(lcl.hash, nodes);
+    pinFixedLeader(fresh, cfg.FIXED_LEADER_FOR_TESTING);
     for (size_t i = 0; i < std::min(ROUNDS, fresh.size()); ++i)
     {
         if (std::find(afterLeaders.begin(), afterLeaders.end(), fresh[i]) ==
@@ -586,8 +587,9 @@ HerderImpl::computeTxFloodTargets()
     //    transactions when the ledger closes.)
     if (startsLeaderTerm(slot + 1, mApp.getConfig().LEADER_TERM_LEDGERS))
     {
-        auto const next = computeLeaderSchedule(
+        auto next = computeLeaderSchedule(
             lcl.hash, mHerderSCPDriver.getLeaderSchedule(slot));
+        pinFixedLeader(next, mApp.getConfig().FIXED_LEADER_FOR_TESTING);
         if (!next.empty() && std::find(targets.begin(), targets.end(),
                                        next.front()) == targets.end())
         {

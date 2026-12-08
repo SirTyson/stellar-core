@@ -665,6 +665,16 @@ class Config : public std::enable_shared_from_this<Config>
     // and nodes that differ disagree on who leads. Defaults to 5.
     uint32_t LEADER_TERM_LEDGERS;
 
+    // For experiments only. When set, this node leads round 1 of every
+    // ledger whose leader schedule contains it, whatever the seeded order,
+    // the term and forfeits say (see pinFixedLeader in LeaderSchedule.h);
+    // the other nodes keep their order for the later rounds, so a round of
+    // the fixed leader that times out is still taken over. In a config file:
+    // the node's public key (a "G..." string). THE SAME ON EVERY VALIDATOR.
+    // It removes leader rotation altogether: one node decides the contents
+    // of every ledger for as long as it answers. Not set by default.
+    std::optional<NodeID> FIXED_LEADER_FOR_TESTING;
+
     // Experimental. true: no target list at all; transactions are advertised
     // to every peer and fetched on demand, as before TX_FLOOD_TARGET_LEADERS
     // existed. For comparing the two ways of sending with one build.

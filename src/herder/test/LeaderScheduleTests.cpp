@@ -144,6 +144,63 @@ closedLedger(uint32_t seq, NodeID const& proposer, bool appliedTransactions,
 }
 }
 
+TEST_CASE("fixed leader", "[herder][leader-schedule][leader-term]")
+{
+    auto nodes = makeNodes(7);
+    Hash const prev = sha256("ledger 100");
+    auto const seeded = computeLeaderSchedule(prev, nodes);
+    REQUIRE(seeded.size() == 7);
+
+    SECTION("not set: the order is left alone")
+    {
+        auto schedule = seeded;
+        pinFixedLeader(schedule, std::nullopt);
+        REQUIRE(schedule == seeded);
+    }
+    SECTION("a node of the order moves to the front, the rest keep theirs")
+    {
+        for (size_t i = 0; i < seeded.size(); ++i)
+        {
+            auto schedule = seeded;
+            pinFixedLeader(schedule, seeded[i]);
+            REQUIRE(schedule.front() == seeded[i]);
+            auto rest = seeded;
+            rest.erase(rest.begin() + i);
+            REQUIRE(std::vector<NodeID>(schedule.begin() + 1, schedule.end()) ==
+                    rest);
+        }
+    }
+    SECTION("a node that is not in the order changes nothing")
+    {
+        auto schedule = seeded;
+        pinFixedLeader(schedule, makeNodes(8).back());
+        REQUIRE(schedule == seeded);
+        std::vector<NodeID> empty;
+        pinFixedLeader(empty, seeded[0]);
+        REQUIRE(empty.empty());
+    }
+    SECTION("neither an incumbent nor a forfeit moves it")
+    {
+        NodeID const fixed = seeded[3];
+        NodeID const other = seeded[5];
+        // another node closed the ledger and would lead the next one
+        auto header = closedLedger(101, other, true, prev);
+        auto schedule = computeNextLeaderSchedule(header, nodes, true,
+                                                  DEFAULT_LEADER_TERM_LEDGERS);
+        REQUIRE(schedule.front() == other);
+        pinFixedLeader(schedule, fixed);
+        REQUIRE(schedule.front() == fixed);
+        REQUIRE(schedule[1] == other);
+        // the fixed leader's own ledger applied nothing: it would go last
+        auto skipped = closedLedger(101, fixed, false, prev);
+        schedule = computeNextLeaderSchedule(skipped, nodes, true,
+                                             DEFAULT_LEADER_TERM_LEDGERS);
+        REQUIRE(schedule.back() == fixed);
+        pinFixedLeader(schedule, fixed);
+        REQUIRE(schedule.front() == fixed);
+    }
+}
+
 TEST_CASE("leader term outcome", "[herder][leader-schedule][leader-term]")
 {
     auto nodes = makeNodes(7);

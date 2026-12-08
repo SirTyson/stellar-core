@@ -1175,12 +1175,29 @@ TEST_CASE("the lead time of the first build of a term follows the size of the "
 // `termLedgers` ledgers (Config::LEADER_TERM_LEDGERS on every node): the node
 // whose value closed a ledger leads the next one until the term ends, and
 // leaders build from pre-validated candidates.
+//
+// With `fixedLeader` (the index of a node, Config::FIXED_LEADER_FOR_TESTING
+// on every node) that node leads round 1 of every ledger instead, whatever
+// the term says.
 static void
-runLeaderTermNetwork(uint32_t termLedgers)
+runLeaderTermNetwork(uint32_t termLedgers,
+                     std::optional<int> fixedLeader = std::nullopt)
 {
     Hash networkID = sha256(getTestConfig().NETWORK_PASSPHRASE);
+    // Topologies::core derives its nodes' keys this way.
+    std::optional<NodeID> fixedID;
+    if (fixedLeader)
+    {
+        fixedID = SecretKey::fromSeed(
+                      sha256("NODE_SEED_" + std::to_string(*fixedLeader)))
+                      .getPublicKey();
+    }
+    auto pinned = [&](std::vector<NodeID> schedule) {
+        pinFixedLeader(schedule, fixedID);
+        return schedule;
+    };
     auto simulation =
-        Topologies::core(4, 0.75, networkID, [termLedgers](int i) {
+        Topologies::core(4, 0.75, networkID, [termLedgers, fixedID](int i) {
             auto cfg = getTestConfig(i, Config::TESTDB_BUCKET_DB_PERSISTENT);
             cfg.LEDGER_PROTOCOL_VERSION = GATE_PROTOCOL;
             cfg.TESTING_UPGRADE_LEDGER_PROTOCOL_VERSION = GATE_PROTOCOL;
@@ -1189,10 +1206,16 @@ runLeaderTermNetwork(uint32_t termLedgers)
             // line skips when it selects the next set ahead of time.
             cfg.EXPERIMENTAL_EARLY_TX_SET_SELECTION = false;
             cfg.LEADER_TERM_LEDGERS = termLedgers;
+            cfg.FIXED_LEADER_FOR_TESTING = fixedID;
             return cfg;
         });
     auto nodes = simulation->getNodes();
     auto nodeIDs = simulation->getNodeIDs();
+    if (fixedID)
+    {
+        REQUIRE(std::find(nodeIDs.begin(), nodeIDs.end(), *fixedID) !=
+                nodeIDs.end());
+    }
     simulation->startAllNodes();
 
     // Every node's mempool holds the root account's next payments: one fits
@@ -1239,6 +1262,8 @@ runLeaderTermNetwork(uint32_t termLedgers)
     size_t incumbentLed = 0;
     size_t incumbentClosed = 0;
     size_t newTerms = 0;
+    size_t ledgers = 0;
+    size_t fixedClosed = 0;
     std::set<NodeID> proposers;
     simulation->crankUntil(
         [&]() {
@@ -1255,9 +1280,21 @@ runLeaderTermNetwork(uint32_t termLedgers)
             {
                 ++withTransactions;
             }
-            auto const schedule = computeNextLeaderSchedule(
-                prev.header, nodeIDs, true, termLedgers);
+            auto const schedule = pinned(computeNextLeaderSchedule(
+                prev.header, nodeIDs, true, termLedgers));
             REQUIRE(schedule.size() == 4);
+            ++ledgers;
+            if (fixedID)
+            {
+                // The fixed leader leads round 1 of every ledger: after a
+                // ledger that applied nothing and at the start of a term
+                // too.
+                REQUIRE(schedule[0] == *fixedID);
+                if (proposer == *fixedID)
+                {
+                    ++fixedClosed;
+                }
+            }
             // (the genesis ledger has no proposer)
             bool const prevApplied =
                 prev.header.txSetResultHash != emptyResults &&
@@ -1283,26 +1320,26 @@ runLeaderTermNetwork(uint32_t termLedgers)
                 // a new term: the seeded order, known a ledger early
                 ++newTerms;
                 REQUIRE(schedule ==
-                        computeLeaderSchedule(prev.header.previousLedgerHash,
-                                              nodeIDs));
+                        pinned(computeLeaderSchedule(
+                            prev.header.previousLedgerHash, nodeIDs)));
             }
             // The node itself derives the next ledger's leaders from the
             // header it just closed.
             auto& driver = static_cast<HerderImpl&>(nodes[1]->getHerder())
                                .getHerderSCPDriver();
             REQUIRE(driver.getLeaderSchedule(cur.header.ledgerSeq + 1) ==
-                    computeNextLeaderSchedule(cur.header, nodeIDs, true,
-                                              termLedgers));
+                    pinned(computeNextLeaderSchedule(cur.header, nodeIDs, true,
+                                                     termLedgers)));
             // And predicts the leaders of the ledger after that with the
             // same term length: here, if the next ledger were closed by
             // this one's proposer and applied transactions.
-            REQUIRE(
-                driver.getExpectedLeaderSchedule(cur.header.ledgerSeq + 2,
-                                                 cur.header.scpValue, true) ==
-                computeLeaderSchedule(
-                    cur.hash, nodeIDs,
-                    leaderTermOutcome(cur.header.ledgerSeq + 1,
-                                      cur.header.scpValue, true, termLedgers)));
+            REQUIRE(driver.getExpectedLeaderSchedule(
+                        cur.header.ledgerSeq + 2, cur.header.scpValue, true) ==
+                    pinned(computeLeaderSchedule(
+                        cur.hash, nodeIDs,
+                        leaderTermOutcome(cur.header.ledgerSeq + 1,
+                                          cur.header.scpValue, true,
+                                          termLedgers))));
             prev = cur;
             return cur.header.ledgerSeq >= target;
         },
@@ -1340,6 +1377,31 @@ runLeaderTermNetwork(uint32_t termLedgers)
     // Ledgers carried the payments, one each.
     REQUIRE(withTransactions >= 30);
     REQUIRE(paid == static_cast<int64_t>(withTransactions));
+    if (fixedID)
+    {
+        // The fixed leader led round 1 of every ledger (checked above), and
+        // closed it unless a round timed out.
+        INFO(fmt::format("ledgers {}, closed by the fixed leader {}", ledgers,
+                         fixedClosed));
+        REQUIRE(ledgers >= 40);
+        REQUIRE(static_cast<int64_t>(ledgers - fixedClosed) <= timeouts);
+        REQUIRE(fixedClosed * 4 >= ledgers * 3);
+        if (timeouts == 0)
+        {
+            REQUIRE(proposers.size() == 1);
+        }
+        // It builds every set from candidates validated on the state it
+        // executed speculatively.
+        REQUIRE(speculationHits > 0);
+        REQUIRE(prevalidationsUsed > 0);
+        REQUIRE(cacheHits > 0);
+        for (auto const& node : nodes)
+        {
+            static_cast<HerderImpl&>(node->getHerder())
+                .mGetTopTransactionsForTesting = nullptr;
+        }
+        return;
+    }
     // Inside a term the incumbent always leads round 1, and closes the
     // ledger unless a round timed out (e.g. on a busy test machine).
     REQUIRE(incumbentLed == insideTerm);
@@ -1407,6 +1469,21 @@ TEST_CASE("configured leader term length in a network",
     SECTION("a term that never ends")
     {
         runLeaderTermNetwork(std::numeric_limits<uint32_t>::max());
+    }
+}
+
+// Config::FIXED_LEADER_FOR_TESTING: one named node leads round 1 of every
+// ledger, with the default term and without terms.
+TEST_CASE("a fixed leader leads every ledger of a network",
+          "[herder][leader-schedule][leader-term][prevalidation][simulation]")
+{
+    SECTION("with the default term")
+    {
+        runLeaderTermNetwork(DEFAULT_LEADER_TERM_LEDGERS, 2);
+    }
+    SECTION("without terms")
+    {
+        runLeaderTermNetwork(1, 0);
     }
 }
 

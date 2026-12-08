@@ -1104,6 +1104,8 @@ HerderSCPDriver::getLeaderSchedule(uint64_t slotIndex)
         cache.mSchedule =
             computeNextLeaderSchedule(lcl.header, std::move(nodes), haveResults,
                                       mApp.getConfig().LEADER_TERM_LEDGERS);
+        pinFixedLeader(cache.mSchedule,
+                       mApp.getConfig().FIXED_LEADER_FOR_TESTING);
         cache.mLedgersHaveResults = haveResults;
         cache.mSlotIndex = slotIndex;
         cache.mSeed = lcl.hash;
@@ -1147,11 +1149,13 @@ HerderSCPDriver::getExpectedLeaderSchedule(uint64_t slotIndex,
     }
     // The ledger in between (LCL+1) will name the LCL's hash as its previous
     // ledger hash: that is the seed of the slot after it.
-    return computeLeaderSchedule(
+    auto schedule = computeLeaderSchedule(
         lcl.hash, std::move(nodes),
         leaderTermOutcome(lcl.header.ledgerSeq + 1, closingValue,
                           appliedTransactions || !ledgersHaveResults(),
                           mApp.getConfig().LEADER_TERM_LEDGERS));
+    pinFixedLeader(schedule, mApp.getConfig().FIXED_LEADER_FOR_TESTING);
+    return schedule;
 }
 
 std::optional<NodeID>
