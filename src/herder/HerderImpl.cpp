@@ -585,16 +585,30 @@ HerderImpl::computeTxFloodTargets()
     //    transactions a ledger ahead. (A prediction: if the next ledger
     //    costs that very node its turn, another node leads, and gets the
     //    transactions when the ledger closes.)
-    if (startsLeaderTerm(slot + 1, mApp.getConfig().LEADER_TERM_LEDGERS))
+    //    A fixed leader (Config::FIXED_LEADER_FOR_TESTING) leads round 1 of
+    //    the slot after next whoever closes the next ledger: it is named on
+    //    every slot, also while this node is at a later round, whose leaders
+    //    are the only ones the list above holds then.
+    auto const& schedule = mHerderSCPDriver.getLeaderSchedule(slot);
+    auto const& fixedLeader = mApp.getConfig().FIXED_LEADER_FOR_TESTING;
+    std::optional<NodeID> leaderAfter;
+    if (fixedLeader && std::find(schedule.begin(), schedule.end(),
+                                 *fixedLeader) != schedule.end())
     {
-        auto next = computeLeaderSchedule(
-            lcl.hash, mHerderSCPDriver.getLeaderSchedule(slot));
-        pinFixedLeader(next, mApp.getConfig().FIXED_LEADER_FOR_TESTING);
-        if (!next.empty() && std::find(targets.begin(), targets.end(),
-                                       next.front()) == targets.end())
+        leaderAfter = *fixedLeader;
+    }
+    else if (startsLeaderTerm(slot + 1, mApp.getConfig().LEADER_TERM_LEDGERS))
+    {
+        auto const next = computeLeaderSchedule(lcl.hash, schedule);
+        if (!next.empty())
         {
-            targets.emplace_back(next.front());
+            leaderAfter = next.front();
         }
+    }
+    if (leaderAfter && std::find(targets.begin(), targets.end(),
+                                 *leaderAfter) == targets.end())
+    {
+        targets.emplace_back(*leaderAfter);
     }
     if (targets.empty())
     {

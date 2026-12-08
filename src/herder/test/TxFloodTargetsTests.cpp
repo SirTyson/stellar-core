@@ -640,6 +640,103 @@ TEST_CASE("transactions are included while a leader is down",
     REQUIRE(counts.mLocalFlooded > 0);
 }
 
+TEST_CASE("a fixed leader is a target at every round",
+          "[herder][tx-flood-targets][leader-term][simulation]")
+{
+    // 3 validators, threshold 2, one never started, and that one is the
+    // fixed leader (Config::FIXED_LEADER_FOR_TESTING): it leads round 1 of
+    // every slot, so every ledger closes at round 2 or later. The live
+    // nodes name it in every target list all the same, since it leads round
+    // 1 of the slot after: the list of a later round must not drop it.
+    Hash networkID = sha256(getTestConfig().NETWORK_PASSPHRASE);
+    std::vector<SecretKey> keys;
+    for (int i = 0; i < 3; i++)
+    {
+        keys.push_back(
+            SecretKey::fromSeed(sha256("NODE_SEED_" + std::to_string(i))));
+    }
+    NodeID const fixed = keys[2].getPublicKey();
+    auto simulation =
+        std::make_shared<Simulation>(networkID, [fixed](int configNum) {
+            auto cfg = acceleratedConfig(configNum);
+            cfg.FIXED_LEADER_FOR_TESTING = fixed;
+            return cfg;
+        });
+    SCPQuorumSet qSet;
+    qSet.threshold = 2;
+    for (auto const& k : keys)
+    {
+        qSet.validators.push_back(k.getPublicKey());
+    }
+    simulation->addNode(keys[0], qSet);
+    simulation->addNode(keys[1], qSet);
+    simulation->addPendingConnection(keys[0].getPublicKey(),
+                                     keys[1].getPublicKey());
+    simulation->startAllNodes();
+    auto nodes = simulation->getNodes();
+    simulation->crankUntil([&]() { return allClosed(nodes, 3); },
+                           std::chrono::seconds(600), false);
+
+    auto const appliedBefore = appliedTxs(nodes[0]);
+    int submitted = 0;
+    for (int batch = 0; batch < 4; ++batch)
+    {
+        for (size_t n = 0; n < nodes.size(); ++n)
+        {
+            auto source = getGenesisAccount(*nodes[n], submitted);
+            auto dest = getGenesisAccount(*nodes[n], NUM_ACCOUNTS - 1);
+            auto tx = source.tx({payment(dest.getPublicKey(), 1000)});
+            REQUIRE(nodes[n]->getHerder().recvTransaction(tx, false) ==
+                    TxSubmitStatus::TX_STATUS_PENDING);
+            ++submitted;
+        }
+        auto const next =
+            nodes[0]->getLedgerManager().getLastClosedLedgerNum() + 1;
+        simulation->crankUntil([&]() { return allClosed(nodes, next); },
+                               std::chrono::seconds(600), false);
+    }
+    simulation->crankUntil(
+        [&]() {
+            return appliedTxs(nodes[0]) - appliedBefore >= submitted &&
+                   appliedTxs(nodes[1]) - appliedBefore >= submitted;
+        },
+        std::chrono::seconds(600), false);
+    REQUIRE(appliedTxs(nodes[0]) - appliedBefore == submitted);
+    REQUIRE(appliedTxs(nodes[1]) - appliedBefore == submitted);
+
+    int checked = 0;
+    int laterRounds = 0;
+    for (auto const& app : nodes)
+    {
+        // The dead node leads round 1 of the next slot.
+        auto& herder = herderOf(app);
+        auto const next = app->getLedgerManager().getLastClosedLedgerNum() + 1;
+        REQUIRE(herder.getHerderSCPDriver().getRoundLeader(next, 1) == fixed);
+        for (auto const& update : herder.mTxFloodTargetHistoryForTesting)
+        {
+            if (!update.targets)
+            {
+                continue;
+            }
+            INFO(fmt::format("slot {}, round {}, {} targets", update.slot,
+                             update.round, update.targets->size()));
+            REQUIRE(std::find(update.targets->begin(), update.targets->end(),
+                              fixed) != update.targets->end());
+            ++checked;
+            if (update.round >= 2 && update.round != UINT32_MAX)
+            {
+                ++laterRounds;
+            }
+        }
+    }
+    INFO(fmt::format("target lists checked {}, at round 2 or later {}", checked,
+                     laterRounds));
+    REQUIRE(checked >= 4);
+    // Every ledger needed a later round: the lists of those rounds were
+    // checked too.
+    REQUIRE(laterRounds > 0);
+}
+
 TEST_CASE("no transaction is included twice in overlay-only mode",
           "[herder][tx-flood-targets][simulation]")
 {

@@ -1298,12 +1298,8 @@ Config::processConfig(std::shared_ptr<cpptoml::table> t)
                  [&]() { LEADER_TERM_LEDGERS = readInt<uint32_t>(item, 1); }},
                 {"FIXED_LEADER_FOR_TESTING",
                  [&]() {
-                     // handled below (may name a validator)
-                     if (!item.second->as<std::string>())
-                     {
-                         throw std::invalid_argument(
-                             "invalid 'FIXED_LEADER_FOR_TESTING'");
-                     }
+                     // a string; resolved below (it may name a validator)
+                     readString(item);
                  }},
                 {"TX_FLOOD_LEGACY_ADVERTS",
                  [&]() { TX_FLOOD_LEGACY_ADVERTS = readBool(item); }},
@@ -2257,16 +2253,17 @@ Config::processConfig(std::shared_ptr<cpptoml::table> t)
             fixedLeader && !fixedLeader->empty())
         {
             PublicKey key;
-            if (!resolveNodeID(*fixedLeader, key))
+            // "$self" is this node, also when a validator is named "self".
+            if (*fixedLeader == "$self")
             {
-                if (*fixedLeader != "$self")
-                {
-                    throw std::invalid_argument(
-                        "FIXED_LEADER_FOR_TESTING: not a public key or the "
-                        "name of a validator: " +
-                        *fixedLeader);
-                }
                 key = NODE_SEED.getPublicKey();
+            }
+            else if (!resolveNodeID(*fixedLeader, key))
+            {
+                throw std::invalid_argument(
+                    "FIXED_LEADER_FOR_TESTING: not a public key or the "
+                    "name of a validator: " +
+                    *fixedLeader);
             }
             FIXED_LEADER_FOR_TESTING = key;
         }
@@ -2506,8 +2503,8 @@ Config::logBasicInfo() const
     if (FIXED_LEADER_FOR_TESTING)
     {
         LOG_WARNING(DEFAULT_LOG,
-                    "FIXED_LEADER_FOR_TESTING={}: this node leads every "
-                    "ledger, there is no leader rotation",
+                    "FIXED_LEADER_FOR_TESTING: the node {} leads round 1 of "
+                    "every ledger, there is no leader rotation",
                     KeyUtils::toStrKey(*FIXED_LEADER_FOR_TESTING));
     }
     LOG_INFO(DEFAULT_LOG,
